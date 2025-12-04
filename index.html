@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The 24 Card Game Challenge: Time Trial</title>
+    <!-- Load Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Card Styles */
+        .card, .operator-token, .parenthesis-token {
+            width: 4.5rem; /* Adjusted size for more space */
+            height: 6rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 0.5rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            transition: all 0.15s;
+            cursor: pointer;
+            user-select: none;
+        }
+        .card {
+            background-color: white;
+            border: 2px solid #374151;
+            transform: rotate(var(--rot));
+            margin: 0 -0.5rem; /* Overlap cards slightly */
+        }
+        
+        /* Token Styles */
+        .operator-token, .parenthesis-token {
+            width: 3rem;
+            height: 3rem;
+            font-size: 1.5rem;
+            line-height: 3rem;
+            display: inline-flex;
+            margin: 0.25rem;
+            justify-content: center;
+            align-items: center;
+        }
+        .operator-token { background-color: #fca5a5; color: #7f1d1d; } /* Red 300 */
+        .parenthesis-token { background-color: #d1d5db; color: #374151; } /* Gray 300 */
+
+        /* Expression Area Styles */
+        #expressionArea {
+            min-height: 5rem;
+            border: 2px dashed #9ca3af; /* Gray 400 */
+            background-color: #f3f4f6; /* Gray 100 */
+            padding: 0.5rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-start;
+            border-radius: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        #expressionArea.drag-over {
+            border-color: #4f46e5; /* Indigo 600 */
+            background-color: #eef2ff; /* Indigo 50 */
+        }
+        
+        /* Placeholder for items placed in the expression area */
+        .placed-item {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.5rem;
+            margin: 0.25rem;
+            border-radius: 0.375rem;
+            font-size: 1.5rem;
+            font-weight: bold;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        .placed-item:hover {
+            transform: scale(1.05);
+        }
+        .placed-card {
+            background-color: #e0f2f1; /* Teal 50 */
+            color: #115e59; /* Teal 700 */
+        }
+        .placed-operator {
+            background-color: #fee2e2; /* Red 100 */
+            color: #b91c1c; /* Red 700 */
+            padding: 0.5rem 0.75rem;
+        }
+        .placed-paren {
+            background-color: #e5e7eb; /* Gray 200 */
+            color: #4b5563; /* Gray 600 */
+            padding: 0.5rem 0.75rem;
+        }
+        .used-card {
+            opacity: 0.4;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        .animate-pulse {
+            animation: pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col items-center justify-center p-4 font-sans">
+
+    <div class="w-full max-w-2xl bg-white shadow-2xl rounded-xl p-6 md:p-8 border border-gray-200">
+        
+        <h1 class="text-3xl font-extrabold text-center text-indigo-700 mb-4">The "Make 24" Time Challenge</h1>
+        
+        <!-- Game Status Dashboard -->
+        <div class="flex justify-between items-center mb-6 p-3 bg-gray-100 rounded-lg shadow-inner">
+            <div class="text-center">
+                <p class="text-xs text-gray-500">Goal</p>
+                <p id="roundDisplay" class="text-xl font-bold text-indigo-700">Solve Sets</p>
+            </div>
+            <div class="text-center">
+                <p class="text-xs text-gray-500">Time Left (2 min)</p>
+                <p id="timerDisplay" class="text-2xl font-black text-red-600">02:00</p>
+            </div>
+            <div class="text-center">
+                <p class="text-xs text-gray-500">Sets Solved</p>
+                <p id="scoreDisplay" class="text-2xl font-black text-green-700">0</p>
+            </div>
+        </div>
+        
+        <!-- Game Instructions -->
+        <div class="bg-indigo-50 p-4 rounded-lg mb-6 text-indigo-800 border-l-4 border-indigo-500">
+            <p class="text-sm font-medium">Goal: Form an equation that equals 24. Solve as many sets as possible in 2 minutes!</p>
+            <p class="text-sm font-medium text-red-700">⚠️ Penalty: Skipping or showing the solution deducts 1 solved set.</p>
+            <p id="gameIdDisplay" class="text-xs mt-2 font-mono">Game ID: N/A</p>
+        </div>
+        
+        <!-- 1. Cards Source Area -->
+        <div class="mb-6">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Current Set:</h2>
+            <div id="cardContainer" class="flex justify-around items-center h-28">
+                <!-- Draggable/Clickable Cards -->
+            </div>
+        </div>
+
+        <!-- 2. Operators Source Area -->
+        <div class="mb-6">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Available Operators:</h2>
+            <div id="operatorContainer" class="flex flex-wrap justify-center sm:justify-start gap-2">
+                <div class="operator-token bg-red-400 text-white" draggable="true" data-type="operator" data-value="+">+</div>
+                <div class="operator-token bg-red-400 text-white" draggable="true" data-type="operator" data-value="-">-</div>
+                <div class="operator-token bg-red-400 text-white" draggable="true" data-type="operator" data-value="*">x</div>
+                <div class="operator-token bg-red-400 text-white" draggable="true" data-type="operator" data-value="/">÷</div>
+                <div class="parenthesis-token bg-gray-400 text-gray-800" draggable="true" data-type="paren" data-value="(">(</div>
+                <div class="parenthesis-token bg-gray-400 text-gray-800" draggable="true" data-type="paren" data-value=")">)</div>
+            </div>
+        </div>
+
+        <!-- 3. Expression Target Area -->
+        <div class="mb-4">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Your Equation:</h2>
+            <div id="expressionArea" ondragover="event.preventDefault();" ondrop="handleDrop(event);" ondragenter="handleDragEnter(event);" ondragleave="handleDragLeave(event);">
+                <!-- Drag or Click cards and operators here -->
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <button id="checkBtn" class="px-3 py-2 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150 shadow-lg text-sm disabled:opacity-50" disabled>
+                Check Solution
+            </button>
+            <button id="showSolutionBtn" class="px-3 py-2 bg-purple-600 text-white font-bold rounded-lg hover:bg-purple-700 transition duration-150 shadow-lg text-sm disabled:opacity-50" disabled>
+                Show Solution (-1 Set)
+            </button>
+            <button id="clearBtn" class="px-3 py-2 bg-yellow-500 text-white font-bold rounded-lg hover:bg-yellow-600 transition duration-150 shadow-lg text-sm disabled:opacity-50" disabled>
+                Clear Equation
+            </button>
+            <button id="skipSetBtn" class="px-3 py-2 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition duration-150 shadow-lg text-sm disabled:opacity-50" disabled>
+                Skip Set (-1 Set)
+            </button>
+        </div>
+
+        <!-- Message Box for Feedback -->
+        <div id="messageBox" class="p-4 rounded-lg text-center font-semibold transition duration-300 mt-6 bg-indigo-100 text-indigo-800">
+            Welcome! Click 'New Game / Load ID' to begin.
+        </div>
+    </div>
+    
+    <!-- Game ID Modal Overlay -->
+    <div id="startModal" class="fixed inset-0 bg-white bg-opacity-95 flex items-center justify-center z-50 p-4">
+        <div class="bg-white p-8 rounded-xl shadow-2xl text-center border-4 border-indigo-500 max-w-sm w-full">
+            <h2 class="text-3xl font-extrabold text-indigo-700 mb-4">Start New Challenge</h2>
+            <p class="text-md text-gray-600 mb-6">Enter a Game ID to play a specific sequence, or generate a new one!</p>
+            
+            <input type="text" id="gameIdInput" placeholder="Enter Game ID (e.g., FUNMATH123)" class="w-full px-4 py-2 border-2 border-gray-300 rounded-lg mb-4 text-center focus:border-indigo-500 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+            
+            <div class="space-y-3">
+                <button id="loadGameBtn" class="w-full px-6 py-3 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150 shadow-md disabled:opacity-50">
+                    Load Game with ID
+                </button>
+                <div class="text-gray-500 text-sm">— OR —</div>
+                <button id="generateNewGameBtn" class="w-full px-6 py-3 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition duration-150 shadow-md">
+                    Generate New Game ID
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Final Score Container (Modal Overlay) -->
+    <div id="finalScoreContainer" class="hidden fixed inset-0 bg-white bg-opacity-95 flex items-center justify-center z-50 p-4">
+        <div class="bg-white p-8 rounded-xl shadow-2xl text-center border-4 border-indigo-500 max-w-sm w-full">
+            <h2 class="text-4xl font-extrabold text-indigo-700 mb-4">Time's Up!</h2>
+            <p class="text-xl text-gray-600 mb-6">Your 2-minute challenge is complete.</p>
+            <p class="text-5xl font-black text-green-600">Sets Solved: <span id="finalScoreValue">0</span></p>
+            <p id="finalGameIdDisplay" class="text-sm font-mono mt-4 p-2 bg-gray-100 rounded-md">Game ID: N/A</p>
+            <button id="playAgainBtn" class="mt-8 px-6 py-3 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150 shadow-xl">
+                Start a New Game
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const cardContainer = document.getElementById('cardContainer');
+            const expressionArea = document.getElementById('expressionArea');
+            const checkBtn = document.getElementById('checkBtn');
+            const skipSetBtn = document.getElementById('skipSetBtn');
+            const clearBtn = document.getElementById('clearBtn');
+            const showSolutionBtn = document.getElementById('showSolutionBtn');
+            const operatorContainer = document.getElementById('operatorContainer');
+            const messageBox = document.getElementById('messageBox');
+            
+            // Modal Elements
+            const startModal = document.getElementById('startModal');
+            const gameIdInput = document.getElementById('gameIdInput');
+            const loadGameBtn = document.getElementById('loadGameBtn');
+            const generateNewGameBtn = document.getElementById('generateNewGameBtn');
+
+            // UI Elements for Status
+            const scoreDisplay = document.getElementById('scoreDisplay');
+            const timerDisplay = document.getElementById('timerDisplay');
+            const gameIdDisplay = document.getElementById('gameIdDisplay');
+            const finalGameIdDisplay = document.getElementById('finalGameIdDisplay');
+            const finalScoreContainer = document.getElementById('finalScoreContainer');
+            const finalScoreValue = document.getElementById('finalScoreValue');
+            const playAgainBtn = document.getElementById('playAgainBtn');
+            
+            // --- Game Constants ---
+            const GAME_TIME_LIMIT_SECONDS = 120; // 2 minutes
+
+            // --- Game State ---
+            let setsSolved = 0; // The new score metric
+            let gameTimeRemaining = GAME_TIME_LIMIT_SECONDS;
+            let timerInterval = null;
+            let roundActive = false; // Flag to enable/disable game actions
+            let currentCardValues = [];
+            let cardUsage = {}; 
+            let currentSolution = null; 
+            
+            // State for Seeded Game
+            let currentGameId = 'N/A';
+            let rng = null; // Pseudo-Random Number Generator instance
+            
+            // --- Utility Functions: Seeded PRNG ---
+
+            /**
+             * Creates a simple, deterministic Pseudo-Random Number Generator (PRNG) function
+             * based on a string seed using a simplified LCG.
+             * @param {string} seedString - The Game ID used as the seed.
+             * @returns {function} A function that returns a float between 0 (inclusive) and 1 (exclusive).
+             */
+            function createSeededPRNG(seedString) {
+                let seed = 0;
+                for (let i = 0; i < seedString.length; i++) {
+                    seed = (seed * 31 + seedString.charCodeAt(i)) % 2147483647; 
+                }
+                
+                let s = seed > 0 ? seed : (seed + 2147483647);
+
+                const m = 2147483647; // 2^31 - 1
+                const a = 16807;
+                
+                return function() {
+                    s = (a * s) % m;
+                    return s / m;
+                };
+            }
+            
+            // Generates a simple, readable ID
+            function generateRandomGameId() {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                let id = 'G'
+                for (let i = 0; i < 8; i++) {
+                    // Using Math.random() here for ID generation as it's outside the game simulation
+                    id += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                return id;
+            }
+
+            // --- Game Data & Solution Finding ---
+
+            function initializeDeck() {
+                const values = [];
+                for (let i = 1; i <= 13; i++) {
+                    for (let j = 0; j < 4; j++) {
+                        values.push(i);
+                    }
+                }
+                return values;
+            }
+
+            function getCardFace(value) {
+                if (value === 1) return 'A';
+                if (value === 11) return 'J';
+                if (value === 12) return 'Q';
+                if (value === 13) return 'K';
+                return String(value);
+            }
+            
+            // Recursively finds one expression string that evaluates to 24.
+            function findSolvableExpression(nums, exprs) {
+                if (nums.length === 1) {
+                    return Math.abs(nums[0] - 24) < 0.0001 ? exprs[0] : null;
+                }
+
+                for (let i = 0; i < nums.length; i++) {
+                    for (let j = i + 1; j < nums.length; j++) {
+                        
+                        const a = nums[i];
+                        const b = nums[j];
+                        const exprA = exprs[i];
+                        const exprB = exprs[j];
+                        
+                        const remainingNums = nums.filter((_, index) => index !== i && index !== j);
+                        const remainingExprs = exprs.filter((_, index) => index !== i && index !== j);
+                        
+                        const combinations = [
+                            { op: '+', res: a + b, expr: `(${exprA} + ${exprB})` },
+                            { op: '*', res: a * b, expr: `(${exprA} * ${exprB})` },
+                            
+                            // Subtraction: a-b and b-a
+                            { op: '-', res: a - b, expr: `(${exprA} - ${exprB})` },
+                            { op: '-', res: b - a, expr: `(${exprB} - ${exprA})`, swap: true },
+
+                            // Division: a/b and b/a.
+                            ...(Math.abs(b) > 0.0001 && Math.abs(a % b) < 0.0001 ? [{ op: '/', res: a / b, expr: `(${exprA} / ${exprB})` }] : []),
+                            ...(Math.abs(a) > 0.0001 && Math.abs(b % a) < 0.0001 ? [{ op: '/', res: b / a, expr: `(${exprB} / ${exprA})`, swap: true }] : []),
+                        ];
+
+                        for (const combo of combinations) {
+                            const nextNums = [...remainingNums, combo.res];
+                            const nextExprs = [...remainingExprs, combo.expr];
+                            
+                            const solution = findSolvableExpression(nextNums, nextExprs);
+                            
+                            if (solution) {
+                                return solution;
+                            }
+                        }
+                    }
+                }
+                
+                return null;
+            }
+
+            // --- Status Display & Timer Logic ---
+
+            function updateScoreDisplay() {
+                scoreDisplay.textContent = setsSolved;
+                gameIdDisplay.textContent = `Game ID: ${currentGameId}`;
+            }
+
+            function updateTimerDisplay() {
+                const minutes = Math.floor(gameTimeRemaining / 60);
+                const seconds = gameTimeRemaining % 60;
+                timerDisplay.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                
+                // Visual feedback for low time
+                if (gameTimeRemaining <= 10 && gameTimeRemaining > 0) {
+                    timerDisplay.classList.remove('text-red-600', 'text-gray-500');
+                    timerDisplay.classList.add('text-orange-500', 'animate-pulse');
+                } else if (gameTimeRemaining <= 0) {
+                    timerDisplay.classList.remove('text-red-600', 'text-orange-500', 'animate-pulse');
+                    timerDisplay.classList.add('text-gray-500');
+                } else {
+                    timerDisplay.classList.remove('text-orange-500', 'animate-pulse', 'text-gray-500');
+                    timerDisplay.classList.add('text-red-600');
+                }
+            }
+
+            // Starts the global 2-minute countdown
+            function startGlobalTimer() {
+                if (timerInterval) clearInterval(timerInterval);
+                gameTimeRemaining = GAME_TIME_LIMIT_SECONDS;
+                updateTimerDisplay();
+                
+                timerInterval = setInterval(() => {
+                    if (!roundActive) {
+                        // Pause the timer if roundActive is false (e.g., game over)
+                        return;
+                    }
+                    
+                    gameTimeRemaining--;
+                    updateTimerDisplay();
+
+                    if (gameTimeRemaining <= 0) {
+                        clearInterval(timerInterval);
+                        timerInterval = null;
+                        roundActive = false;
+                        showMessage("⏱️ Time's up! Calculating final score...", 'bg-red-600 text-white');
+                        endGame(); 
+                    }
+                }, 1000);
+            }
+
+            // --- UI/UX & Interaction Handlers ---
+            
+            function showMessage(text, className) {
+                messageBox.className = `p-4 rounded-lg text-center font-semibold transition duration-300 mt-6 ${className}`;
+                messageBox.textContent = text;
+            }
+
+            function setGameControlsEnabled(enabled) {
+                checkBtn.disabled = !enabled;
+                showSolutionBtn.disabled = !enabled;
+                clearBtn.disabled = !enabled;
+                skipSetBtn.disabled = !enabled;
+                roundActive = enabled;
+            }
+
+            function handleDragStart(event) {
+                if (!roundActive) return;
+                const target = event.target;
+                const dataType = target.dataset.type;
+                const dataValue = target.dataset.value;
+
+                if (dataType === 'card') {
+                    event.dataTransfer.setData('text/plain', JSON.stringify({
+                        type: 'card',
+                        value: dataValue, 
+                        id: target.dataset.id, 
+                        face: target.textContent
+                    }));
+                } else {
+                    event.dataTransfer.setData('text/plain', JSON.stringify({
+                        type: dataType,
+                        value: dataValue,
+                        face: target.textContent
+                    }));
+                }
+            }
+
+            window.handleDragEnter = function(event) {
+                event.preventDefault();
+                if (roundActive) {
+                    expressionArea.classList.add('drag-over');
+                }
+            }
+
+            window.handleDragLeave = function(event) {
+                event.preventDefault();
+                expressionArea.classList.remove('drag-over');
+            }
+            
+            function addItemToExpression(data) {
+                if (!roundActive) {
+                    showMessage("Time is up or game not started. Click 'Play Again'.", 'bg-red-100 text-red-800');
+                    return false;
+                }
+                
+                if (data.type === 'card') {
+                    if (cardUsage[data.id]) {
+                        showMessage("That card has already been used in the equation.", 'bg-red-100 text-red-800');
+                        return false;
+                    }
+                    cardUsage[data.id] = true;
+                    const originalCard = document.getElementById(data.id);
+                    if (originalCard) {
+                        originalCard.classList.add('used-card');
+                        originalCard.draggable = false;
+                    }
+                }
+
+                const placedItem = document.createElement('div');
+                placedItem.textContent = data.face;
+                placedItem.dataset.value = data.value;
+                placedItem.dataset.id = data.id || '';
+                placedItem.classList.add('placed-item');
+                
+                if (data.type === 'card') {
+                    placedItem.classList.add('placed-card');
+                    placedItem.dataset.type = 'card';
+                } else if (data.type === 'operator') {
+                    placedItem.classList.add('placed-operator');
+                    placedItem.dataset.type = 'operator';
+                } else if (data.type === 'paren') {
+                    placedItem.classList.add('placed-paren');
+                    placedItem.dataset.type = 'paren';
+                }
+
+                placedItem.onclick = (e) => removePlacedItem(e.target);
+
+                expressionArea.appendChild(placedItem);
+                return true;
+            }
+
+            window.handleDrop = function(event) {
+                event.preventDefault();
+                expressionArea.classList.remove('drag-over');
+
+                const dataString = event.dataTransfer.getData('text/plain');
+                if (!dataString) return;
+
+                const data = JSON.parse(dataString);
+                
+                if(addItemToExpression(data)) {
+                    // Message update is handled by the removal function if necessary
+                }
+            }
+            
+            function handleClick(event) {
+                if (!roundActive) return;
+
+                const target = event.currentTarget;
+                const data = {
+                    type: target.dataset.type,
+                    value: target.dataset.value,
+                    id: target.dataset.id,
+                    face: target.textContent
+                };
+
+                addItemToExpression(data);
+            }
+            
+            function removePlacedItem(item) {
+                let targetItem = item;
+                if (!item.classList.contains('placed-item')) {
+                    targetItem = item.closest('.placed-item');
+                }
+                
+                if (!targetItem) return;
+
+                const itemId = targetItem.dataset.id;
+                const itemType = targetItem.dataset.type;
+
+                if (itemType === 'card' && itemId) {
+                    cardUsage[itemId] = false;
+                    const originalCard = document.getElementById(itemId);
+                    if (originalCard) {
+                        originalCard.classList.remove('used-card');
+                        originalCard.draggable = true;
+                    }
+                }
+
+                targetItem.remove();
+            }
+
+            function clearExpression(showMsg = true) {
+                expressionArea.innerHTML = '';
+                Object.keys(cardUsage).forEach(id => {
+                    cardUsage[id] = false;
+                    const card = document.getElementById(id);
+                    if (card) {
+                        card.classList.remove('used-card');
+                        card.draggable = true;
+                    }
+                });
+                if (showMsg && roundActive) {
+                    showMessage("Equation cleared. Ready to check.", 'bg-yellow-100 text-yellow-800');
+                }
+            }
+            
+            // --- Game Flow Logic ---
+
+            function startNewSet() {
+                if (gameTimeRemaining <= 0) {
+                    endGame();
+                    return;
+                }
+
+                setGameControlsEnabled(true);
+                
+                // --- Card Drawing Logic (Using seeded PRNG) ---
+                let drawn = [];
+                currentSolution = null;
+                let attempts = 0;
+                const maxAttempts = 1000; 
+                
+                // Find a solvable hand
+                while (!currentSolution && attempts < maxAttempts) {
+                    attempts++;
+                    const deck = initializeDeck();
+                    drawn = [];
+                    for (let i = 0; i < 4; i++) {
+                        // Use the seeded PRNG here
+                        const randomIndex = Math.floor(rng() * deck.length);
+                        const cardValue = deck.splice(randomIndex, 1)[0];
+                        drawn.push(cardValue);
+                    }
+                    const initialExprs = drawn.map(n => String(n));
+                    // Note: This only finds a solution if one exists, otherwise currentSolution is null
+                    currentSolution = findSolvableExpression(drawn, initialExprs);
+                }
+
+                currentCardValues = drawn;
+                cardUsage = {}; 
+                
+                cardContainer.innerHTML = '';
+                drawn.forEach((value, index) => {
+                    const face = getCardFace(value);
+                    const cardElement = document.createElement('div');
+                    const id = `card-${index}`;
+                    
+                    const colorClass = (value === 1 || value >= 11) ? 'text-red-600' : 'text-gray-800';
+                    
+                    cardElement.className = `card ${colorClass} bg-white`;
+                    cardElement.id = id;
+                    cardElement.textContent = face;
+                    cardElement.draggable = true;
+                    cardElement.dataset.id = id;
+                    cardElement.dataset.value = String(value);
+                    cardElement.dataset.type = 'card';
+                    cardElement.style.setProperty('--rot', `${rng() * 6 - 3}deg`); // Use RNG for card visual position
+                    cardElement.addEventListener('dragstart', handleDragStart);
+                    cardElement.addEventListener('click', handleClick); 
+                    cardContainer.appendChild(cardElement);
+                    cardUsage[id] = false;
+                });
+                // --- End Card Drawing Logic ---
+
+                clearExpression(false); 
+                updateScoreDisplay();
+                showMessage(`New Set! Sets Solved: ${setsSolved}. Time is running!`, 'bg-indigo-100 text-indigo-800');
+            }
+
+            // Applies a penalty (deducts 1 set solved)
+            function applyPenalty(reason) {
+                if (setsSolved > 0) {
+                    setsSolved = Math.max(0, setsSolved - 1);
+                    showMessage(`❌ Penalty! -1 Set Solved for ${reason}.`, 'bg-red-100 text-red-800');
+                } else {
+                     showMessage(`⚠️ Penalty applied for ${reason}. Sets Solved remains 0.`, 'bg-red-100 text-red-800');
+                }
+                updateScoreDisplay();
+            }
+
+            function endGame() {
+                if (timerInterval) clearInterval(timerInterval);
+                setGameControlsEnabled(false);
+                
+                finalScoreValue.textContent = setsSolved;
+                finalGameIdDisplay.textContent = `Game ID: ${currentGameId}`;
+                finalScoreContainer.classList.remove('hidden');
+                
+                // Disable all game buttons
+                checkBtn.disabled = true;
+                showSolutionBtn.disabled = true;
+                clearBtn.disabled = true;
+                skipSetBtn.disabled = true;
+            }
+
+            function restartGame() {
+                // Reset state
+                setsSolved = 0;
+                gameTimeRemaining = GAME_TIME_LIMIT_SECONDS;
+                currentGameId = 'N/A';
+                rng = null;
+                
+                // Update UI elements
+                updateScoreDisplay();
+                updateTimerDisplay();
+                clearExpression(false);
+                cardContainer.innerHTML = '';
+                
+                // Hide modals and show start modal
+                finalScoreContainer.classList.add('hidden');
+                startModal.classList.remove('hidden');
+
+                setGameControlsEnabled(false);
+                
+                showMessage("Welcome! Click 'Load Game with ID' or 'Generate New Game ID' to start the 2-minute challenge.", 'bg-indigo-100 text-indigo-800');
+            }
+
+            // --- Modal/ID Handling Functions ---
+            
+            function startGameWithID(id) {
+                const cleanId = id.trim().toUpperCase() || generateRandomGameId();
+                
+                currentGameId = cleanId;
+                rng = createSeededPRNG(currentGameId);
+                
+                startModal.classList.add('hidden');
+                
+                // Start the global timer immediately
+                startGlobalTimer();
+                // Start the first set
+                startNewSet();
+            }
+
+            // Safely evaluates the expression string
+            function safeEvaluateExpression(expression) {
+                let sanitizedExpression = expression
+                    .replace(/x/g, '*') 
+                    .replace(/÷/g, '/'); 
+
+                // Simple check for valid characters (numbers, operators, parentheses, dot for floats)
+                const safePattern = /^[0-9+\-*/().]+$/;
+                if (!safePattern.test(sanitizedExpression)) {
+                    return { result: NaN, error: "Invalid math expression syntax." };
+                }
+
+                try {
+                    // Evaluate the expression string
+                    const result = new Function('return ' + sanitizedExpression)();
+
+                    if (typeof result !== 'number' || !isFinite(result)) {
+                        return { result: NaN, error: "Calculation resulted in an invalid number (e.g., division by zero)." };
+                    }
+                    
+                    // Rounding to handle floating point issues common in 24 games
+                    return { result: Math.round(result * 10000) / 10000, error: null };
+                } catch (e) {
+                    return { result: NaN, error: "Malformed expression. Check parentheses and operator placement." };
+                }
+            }
+
+            // Checks the expression against the game rules
+            function checkSolution() {
+                if (!roundActive) {
+                    showMessage("Time is up or game not started. Click 'Play Again'.", 'bg-red-100 text-red-800');
+                    return;
+                }
+                
+                let expression = '';
+                let cardCount = 0;
+                
+                const items = Array.from(expressionArea.children);
+                if (items.length === 0) {
+                    showMessage("The equation area is empty.", 'bg-red-100 text-red-800');
+                    return;
+                }
+                
+                items.forEach(item => {
+                    const value = item.dataset.value;
+                    expression += value;
+                    if (item.dataset.type === 'card') {
+                        cardCount++;
+                    }
+                });
+
+                if (cardCount !== 4) {
+                    showMessage(`You must use exactly 4 number cards. You used ${cardCount}.`, 'bg-red-100 text-red-800');
+                    return;
+                }
+                
+                const { result, error } = safeEvaluateExpression(expression);
+
+                if (error) {
+                    showMessage(`Error: ${error}`, 'bg-red-100 text-red-800');
+                    return;
+                }
+
+                // Final check: does the result equal 24?
+                if (Math.abs(result - 24) < 0.0001) {
+                    setsSolved++;
+                    updateScoreDisplay();
+                    const displayExpression = expression.replace(/\*\s*/g, ' x ').replace(/\/\s*/g, ' ÷ ');
+                    showMessage(`🎉 CORRECT! (${displayExpression}) = 24. Sets Solved: ${setsSolved}. Starting next set...`, 'bg-green-100 text-green-800');
+                    startNewSet(); // Move to next set immediately
+                    
+                } else {
+                    const displayExpression = expression.replace(/\*\s*/g, ' x ').replace(/\/\s*/g, ' ÷ ');
+                    showMessage(`INCORRECT. The result of (${displayExpression}) is ${Math.round(result * 100) / 100}. Keep trying!`, 'bg-red-100 text-red-800');
+                }
+            }
+            
+            // Handles skipping a set
+            function handleSkipSet() {
+                if (!roundActive) return;
+                applyPenalty("skipping the current set");
+                startNewSet(); // Move to next set immediately
+            }
+
+            // Handles showing the guaranteed solution
+            function handleShowSolution() {
+                if (!roundActive) return;
+
+                if (currentSolution) {
+                    const displaySolution = currentSolution
+                        .replace(/\*\s*/g, ' x ')
+                        .replace(/\/\s*/g, ' ÷ ');
+                        
+                    applyPenalty("showing the solution");
+                    showMessage(`💡 Solution: ${displaySolution} = 24. Starting next set...`, 'bg-purple-100 text-purple-800');
+                    startNewSet(); // Move to next set immediately
+                } else {
+                    showMessage("No solution available. Starting next set...", 'bg-red-100 text-red-800');
+                    startNewSet();
+                }
+            }
+
+            // --- Initialization ---
+            operatorContainer.querySelectorAll('[draggable="true"]').forEach(op => {
+                op.addEventListener('dragstart', handleDragStart);
+                op.addEventListener('click', handleClick); 
+            });
+            
+            checkBtn.addEventListener('click', checkSolution);
+            clearBtn.addEventListener('click', () => clearExpression(true));
+            showSolutionBtn.addEventListener('click', handleShowSolution); 
+            skipSetBtn.addEventListener('click', handleSkipSet);
+            playAgainBtn.addEventListener('click', restartGame); 
+            
+            // Start Modal Handlers
+            loadGameBtn.addEventListener('click', () => {
+                const id = gameIdInput.value;
+                if (id.trim()) {
+                    startGameWithID(id);
+                } else {
+                    showMessage("Please enter a Game ID or generate a new one.", 'bg-red-100 text-red-800');
+                }
+            });
+
+            generateNewGameBtn.addEventListener('click', () => {
+                const newId = generateRandomGameId();
+                startGameWithID(newId);
+            });
+            
+            // Initial call to set up the starting state
+            restartGame();
+            
+            // Re-map the new game button functionality for the initial state (since the main button elements are now Check/Skip)
+            const newGameBtnContainer = document.querySelector('.w-full.max-w-2xl');
+            const newGameBtn = document.createElement('button');
+            newGameBtn.id = 'initialNewGameBtn';
+            newGameBtn.className = 'w-full px-4 py-2 mt-4 bg-gray-600 text-white font-bold rounded-lg hover:bg-gray-700 transition duration-150 shadow-lg text-sm';
+            newGameBtn.textContent = 'New Game / Load ID';
+            newGameBtn.onclick = () => startModal.classList.remove('hidden');
+            newGameBtnContainer.appendChild(newGameBtn);
+        });
+    </script>
+</body>
+</html>	
