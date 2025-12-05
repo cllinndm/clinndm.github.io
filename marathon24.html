@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>24 Card Game: Solvability On-Demand</title>
+    <!-- Load Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Card Styles */
+        .card {
+            width: 5rem;
+            height: 7rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            transition: all 0.15s;
+            cursor: pointer;
+            user-select: none;
+            background-color: white;
+            border: 2px solid #374151;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 10px rgba(0, 0, 0, 0.3);
+        }
+        
+        /* Token Styles */
+        .token {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+            padding: 0.5rem 0.75rem;
+            margin: 0.25rem;
+            border-radius: 0.375rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            cursor: grab;
+            transition: transform 0.1s;
+        }
+        .token:active {
+            cursor: grabbing;
+        }
+
+        .op-token { background-color: #fca5a5; color: #7f1d1d; } 
+        .paren-token { background-color: #d1d5db; color: #374151; } 
+        .placed-card-token { background-color: #d1fae5; color: #065f46; border: 1px solid #10b981; } 
+
+        /* Expression Area Styles */
+        #expressionArea {
+            min-height: 5rem;
+            border: 3px dashed #9ca3af;
+            background-color: #f9fafb;
+            padding: 0.5rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-start;
+            border-radius: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        #expressionArea.drag-over {
+            border-color: #4f46e5;
+            background-color: #eef2ff;
+        }
+        
+        .used-card {
+            opacity: 0.4;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        
+        /* Dragging styles */
+        .dragging {
+            opacity: 0.5;
+            transform: scale(0.95);
+        }
+        
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-4 font-sans">
+
+    <div class="w-full max-w-4xl bg-white shadow-2xl rounded-xl p-6 md:p-8 border border-gray-200">
+        
+        <h1 class="text-3xl font-extrabold text-center text-indigo-700 mb-2">The "Solve All 24" Solvable Challenge</h1>
+        <p class="text-center text-gray-500 mb-6">A=1, J=11, Q=12, K=13. Use all 4 cards to make 24.</p>
+        
+        <!-- Game Status Dashboard -->
+        <div class="flex flex-col sm:flex-row justify-between items-center mb-6 p-4 bg-indigo-50 rounded-lg border-l-4 border-indigo-500 shadow-inner">
+            <div class="text-center mb-2 sm:mb-0">
+                <p class="text-xs text-gray-600">Total Solved / Total Solvable Sets</p>
+                <p id="progressDisplay" class="text-2xl font-black text-indigo-700">0 / 1362</p>
+            </div>
+             <div class="text-center mb-2 sm:mb-0">
+                <p class="text-xs text-gray-600">Current Combination</p>
+                <p id="currentComboDisplay" class="text-2xl font-black text-indigo-700 font-mono">Loading...</p>
+            </div>
+            <div class="text-center">
+                <p class="text-xs text-gray-600">Set Status</p>
+                <p id="solvableStatus" class="text-2xl font-black text-gray-700">Ready</p>
+            </div>
+        </div>
+        
+        <!-- 1. Cards Source Area -->
+        <div class="mb-2">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Current Cards:</h2>
+            <div id="cardContainer" class="flex justify-around items-center h-28">
+                <!-- Cards will be rendered here -->
+            </div>
+             <p class="text-sm text-gray-500 text-center mt-1">
+                <span class="font-bold text-indigo-600">Keybinds:</span> <span class="font-mono">1</span>, <span class="font-mono">2</span>, <span class="font-mono">3</span>, <span class="font-mono">4</span> for the cards.
+            </p>
+        </div>
+
+        <!-- 2. Operators Source Area -->
+        <div class="mb-4">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Operators & Parentheses:</h2>
+            <div id="operatorContainer" class="flex flex-wrap justify-center sm:justify-start gap-2">
+                <!-- Operators and Parentheses source tokens -->
+                <div class="token op-token" data-type="operator" data-value="+">+</div>
+                <div class="token op-token" data-type="operator" data-value="-">-</div>
+                <div class="token op-token" data-type="operator" data-value="*">x</div>
+                <div class="token op-token" data-type="operator" data-value="/">÷</div>
+                <div class="token paren-token" data-type="paren" data-value="(">(</div>
+                <div class="token paren-token" data-type="paren" data-value=")">)</div>
+            </div>
+            <p class="text-sm text-gray-500 text-center mt-1">
+                <span class="font-bold text-indigo-600">Keybinds:</span> <span class="font-mono">5</span> (+), <span class="font-mono">6</span> (-), <span class="font-mono">7</span> (x), <span class="font-mono">8</span> (÷), <span class="font-mono">9</span> ((), <span class="font-mono">0</span> ()).
+            </p>
+        </div>
+
+        <!-- 3. Expression Target Area -->
+        <div class="mb-4">
+            <h2 class="text-lg font-semibold text-gray-700 mb-2">Your Equation (Drag to Reorder):</h2>
+            <div id="expressionArea" ondragover="handleDragOver(event);" ondrop="handleDrop(event);" ondragenter="handleDragEnter(event);" ondragleave="handleDragLeave(event);">
+                <!-- Equation components are placed here -->
+            </div>
+             <p class="text-sm text-gray-500 text-center mt-1">
+                <span class="font-bold text-indigo-600">Actions:</span> <span class="font-mono">Enter</span> to check, <span class="font-mono">Backspace</span> to remove last token.
+            </p>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <button id="checkBtn" class="px-3 py-2 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition duration-150 shadow-lg text-sm" disabled>
+                Check Solution (Enter)
+            </button>
+            <button id="clearBtn" class="px-3 py-2 bg-yellow-500 text-white font-bold rounded-lg hover:bg-yellow-600 transition duration-150 shadow-lg text-sm" disabled>
+                Clear Equation
+            </button>
+            <button id="nextBtn" class="px-3 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition duration-150 shadow-lg text-sm">
+                Next Unsolved Set
+            </button>
+        </div>
+
+        <!-- Message Box for Feedback -->
+        <div id="messageBox" class="p-4 rounded-lg text-center font-semibold transition duration-300 mt-6 bg-indigo-100 text-indigo-800">
+            Game initialized. Click "Next Unsolved Set" to begin the challenge or load a save.
+        </div>
+        
+        <!-- Persistence Interface -->
+        <div class="mt-8 p-4 bg-gray-50 rounded-xl border border-gray-200">
+            <h2 class="text-xl font-bold text-gray-700 mb-4">Game Save/Load</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                
+                <!-- Load Section -->
+                <div>
+                    <label for="loadString" class="block text-sm font-medium text-gray-700 mb-1">Paste Save String to Load:</label>
+                    <textarea id="loadString" rows="3" class="w-full p-2 border border-gray-300 rounded-lg text-sm font-mono" placeholder="Paste your saved game string here..."></textarea>
+                    <button id="loadBtn" class="mt-2 w-full px-4 py-2 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition duration-150">Load Game</button>
+                </div>
+
+                <!-- Save Section -->
+                <div>
+                    <label for="saveString" class="block text-sm font-medium text-gray-700 mb-1">Copy String to Save Game:</label>
+                    <textarea id="saveString" rows="3" class="w-full p-2 border border-gray-300 rounded-lg text-sm font-mono" readonly placeholder="Save your progress by clicking the button below..."></textarea>
+                    <button id="saveBtn" class="mt-2 w-full px-4 py-2 bg-green-600 text-white font-bold rounded-lg hover:bg-green-700 transition duration-150">Save & Copy String</button>
+                </div>
+            </div>
+            <button id="newGameBtn" class="mt-4 w-full px-4 py-2 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition duration-150">Start New Game (Reset Progress)</button>
+        </div>
+
+    </div>
+
+    <script>
+        // --- Game Constants ---
+        const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        const RANK_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+        const TOTAL_SOLVABLE_COMBINATIONS = 1362; // The known number of unique sets that can make 24
+        
+        // --- DOM Elements ---
+        const cardContainer = document.getElementById('cardContainer');
+        const expressionArea = document.getElementById('expressionArea');
+        const checkBtn = document.getElementById('checkBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const messageBox = document.getElementById('messageBox');
+        const progressDisplay = document.getElementById('progressDisplay');
+        const currentComboDisplay = document.getElementById('currentComboDisplay');
+        const solvableStatus = document.getElementById('solvableStatus');
+        const loadStringInput = document.getElementById('loadString');
+        const saveStringTextarea = document.getElementById('saveString');
+        const loadBtn = document.getElementById('loadBtn');
+        const saveBtn = document.getElementById('saveBtn');
+        const newGameBtn = document.getElementById('newGameBtn');
+
+        // --- Game State ---
+        // solvedStatus uses the canonical key (e.g., "1,1,1,1") to track solved sets. 1=Solved, 0=Unsolved (for sets we've checked).
+        let gameState = {
+            solvedStatus: {}, // Map of "v1,v2,v3,v4": 1 (solved) or 0 (unsolved, but checked/loaded)
+            currentCards: [], // The 4 values of the current set, e.g., [1, 1, 1, 1]
+            currentCardKey: "1,1,1,1", // Canonical key for the current set
+            cardUsage: {},    // Tracks which of the 4 cards are in the equation (by element ID)
+            equation: []      // Array of objects representing the current equation tokens
+        };
+        
+        // Canonical state tracker for iteration (indices into RANK_VALUES 0-12)
+        // Starts at 0,0,0,0 (A, A, A, A)
+        let canonicalIndices = { a: 0, b: 0, c: 0, d: 0 }; 
+
+
+        /**
+         * Converts rank value (1-13) to face value (A, 2, ..., K).
+         */
+        function getCardFace(value) {
+            return RANKS[value - 1];
+        }
+
+        /**
+         * Generates the canonical key (sorted, comma-separated string) for a set of card values.
+         */
+        function getCanonicalKey(cards) {
+            return [...cards].sort((a, b) => a - b).join(',');
+        }
+
+        /**
+         * Calculates the next unique card combination in the canonical order (a <= b <= c <= d).
+         * @returns {number[] | null} The next set of card values, or null if all 1820 sets are checked.
+         */
+        function getNextCanonicalSet(currentIndices) {
+            let { a, b, c, d } = currentIndices;
+            
+            // Increment the last index
+            d++;
+
+            // Handle rollovers (standard 4-deep loop logic with constraints)
+            if (d >= 13) { d = 0; c++; }
+            if (c >= 13) { c = 0; b++; }
+            if (b >= 13) { b = 0; a++; }
+            
+            // If we rolled over 'a', we have checked all combinations
+            if (a >= 13) {
+                return null;
+            }
+
+            // Apply constraints: a <= b <= c <= d
+            if (d < c) { d = c; }
+            if (c < b) { c = b; }
+            if (b < a) { b = a; }
+
+            // Store the new indices
+            currentIndices.a = a;
+            currentIndices.b = b;
+            currentIndices.c = c;
+            currentIndices.d = d;
+
+            return [RANK_VALUES[a], RANK_VALUES[b], RANK_VALUES[c], RANK_VALUES[d]];
+        }
+
+        /**
+         * Solvability checker and solution finder.
+         * Recursively finds one expression string that evaluates to 24 using the four basic operations.
+         * Returns true if solvable, false otherwise.
+         */
+        function findSolvableExpression(nums) {
+            // Check if 24 is achievable with just one number remaining
+            if (nums.length === 1) {
+                return Math.abs(nums[0] - 24) < 0.0001;
+            }
+
+            for (let i = 0; i < nums.length; i++) {
+                for (let j = i + 1; j < nums.length; j++) {
+                    
+                    const a = nums[i];
+                    const b = nums[j];
+                    
+                    const remainingNums = nums.filter((_, index) => index !== i && index !== j);
+                    
+                    const nextResults = [];
+
+                    // Addition
+                    nextResults.push(a + b);
+
+                    // Multiplication
+                    nextResults.push(a * b);
+                    
+                    // Subtraction (a-b and b-a)
+                    nextResults.push(a - b);
+                    nextResults.push(b - a);
+
+                    // Division (a/b and b/a). Check for non-zero divisor and near-integer results.
+                    if (Math.abs(b) > 0.0001 && Math.abs((a / b) - Math.round(a / b)) < 0.0001) {
+                        nextResults.push(a / b);
+                    }
+                    if (Math.abs(a) > 0.0001 && Math.abs((b / a) - Math.round(b / a)) < 0.0001) {
+                        nextResults.push(b / a);
+                    }
+
+                    for (const res of nextResults) {
+                        const nextNums = [...remainingNums, res];
+                        if (findSolvableExpression(nextNums)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Safely evaluates the expression string constructed by the user.
+         */
+        function safeEvaluateExpression(expression) {
+            let sanitizedExpression = expression
+                .replace(/x/g, '*') 
+                .replace(/÷/g, '/'); 
+
+            // Simple check for valid characters
+            const safePattern = /^[0-9+\-*/().]+$/;
+            if (!safePattern.test(sanitizedExpression)) {
+                return { result: NaN, error: "Invalid syntax or characters used." };
+            }
+
+            try {
+                // Evaluate the expression string
+                // Using new Function() is safer than eval() in this context
+                const result = new Function('return ' + sanitizedExpression)();
+
+                if (typeof result !== 'number' || !isFinite(result)) {
+                    return { result: NaN, error: "Calculation resulted in an invalid number (e.g., division by zero)." };
+                }
+                
+                // Rounding to handle common floating point issues (e.g., 23.999999999)
+                return { result: Math.round(result * 10000) / 10000, error: null };
+            } catch (e) {
+                return { result: NaN, error: "Malformed expression. Check parentheses and operator placement." };
+            }
+        }
+        
+        // --- Persistence (Serialization) Functions ---
+
+        /**
+         * Serializes the game state into a compressed, Base64-encoded string.
+         * Only stores the solved status map. The current combo key is derived from the canonical indices.
+         */
+        function serializeGameState() {
+            // Store solved status map and current canonical indices
+            const dataToSave = {
+                s: gameState.solvedStatus,
+                a: canonicalIndices.a,
+                b: canonicalIndices.b,
+                c: canonicalIndices.c,
+                d: canonicalIndices.d
+            };
+            
+            const jsonString = JSON.stringify(dataToSave);
+            return btoa(jsonString); // Base64 encoding
+        }
+
+        /**
+         * Deserializes the Base64 string back into the game state.
+         */
+        function deserializeGameState(saveString) {
+            try {
+                const jsonString = atob(saveString);
+                const loadedData = JSON.parse(jsonString);
+                
+                if (loadedData && loadedData.s && loadedData.a !== undefined) {
+                    // Check if the loaded indices are valid
+                    if (loadedData.a >= 0 && loadedData.a < 13) {
+                         // Reconstruct the current card set from the loaded indices
+                         canonicalIndices = { a: loadedData.a, b: loadedData.b, c: loadedData.c, d: loadedData.d };
+                         
+                         const cards = [
+                            RANK_VALUES[loadedData.a], 
+                            RANK_VALUES[loadedData.b], 
+                            RANK_VALUES[loadedData.c], 
+                            RANK_VALUES[loadedData.d]
+                         ];
+                         
+                         return {
+                            solvedStatus: loadedData.s,
+                            currentCards: cards
+                         };
+                    }
+                }
+                throw new Error("Invalid save string format or indices.");
+            } catch (e) {
+                console.error("Error deserializing game state:", e);
+                showMessage("Load Error", "The provided save string is invalid or corrupted. Please check the string and try again.", 'bg-red-100 text-red-800');
+                return null;
+            }
+        }
+        
+        // --- Game Flow and UI Update Functions ---
+        
+        function updateProgressDisplay() {
+            const solvedCount = Object.values(gameState.solvedStatus).filter(s => s === 1).length;
+            progressDisplay.textContent = `${solvedCount} / ${TOTAL_SOLVABLE_COMBINATIONS}`;
+            
+            const currentCombo = gameState.currentCards.map(getCardFace).join(', ');
+            currentComboDisplay.textContent = currentCombo;
+            
+            const isSolved = gameState.solvedStatus[gameState.currentCardKey] === 1;
+
+            if (solvedCount === TOTAL_SOLVABLE_COMBINATIONS) {
+                solvableStatus.textContent = "CHALLENGE COMPLETE!";
+                solvableStatus.className = 'text-2xl font-black text-purple-600';
+            } else if (isSolved) {
+                solvableStatus.textContent = "SOLVED";
+                solvableStatus.className = 'text-2xl font-black text-green-500';
+                checkBtn.disabled = true;
+                clearBtn.disabled = true;
+            } else {
+                 solvableStatus.textContent = "UNSOLVED";
+                 solvableStatus.className = 'text-2xl font-black text-gray-700';
+                 checkBtn.disabled = false;
+                 clearBtn.disabled = false;
+            }
+        }
+
+        function showMessage(title, content, colorClass = 'bg-indigo-100 text-indigo-800') {
+            messageBox.className = `p-4 rounded-lg text-center font-semibold transition duration-300 mt-6 ${colorClass}`;
+            messageBox.textContent = `${title}: ${content}`;
+        }
+        
+        /**
+         * Sets the current set and updates the UI.
+         */
+        function loadCurrentSet(cards) {
+            gameState.currentCards = cards;
+            gameState.currentCardKey = getCanonicalKey(cards);
+            gameState.cardUsage = {};
+            gameState.equation = [];
+            
+            // Ensure the key exists in solvedStatus if it's not solved yet.
+            if (gameState.solvedStatus[gameState.currentCardKey] === undefined) {
+                 gameState.solvedStatus[gameState.currentCardKey] = 0; // Mark as unsolved/encountered
+            }
+            
+            renderCards();
+            renderEquation();
+            updateProgressDisplay();
+            
+            if (gameState.solvedStatus[gameState.currentCardKey] === 0) {
+                showMessage("New Solvable Set Loaded", "Arrange the cards and operators to equal 24.", 'bg-blue-100 text-blue-800');
+            }
+        }
+
+        /**
+         * Finds the next unsolved, solvable combination in canonical order.
+         * Runs the solvability check synchronously, one set at a time.
+         */
+        function findNextUnsolvedSet() {
+            nextBtn.disabled = true;
+            showMessage("Searching...", "Checking next combinations for solvability. Please wait...", 'bg-gray-200 text-gray-800');
+
+            let nextSet = getNextCanonicalSet(canonicalIndices);
+            let setsChecked = 0;
+            const MAX_SKIP_CHECK = 1820; // Safety limit (all unique sets)
+
+            while (nextSet !== null && setsChecked < MAX_SKIP_CHECK) {
+                const key = getCanonicalKey(nextSet);
+                setsChecked++;
+                
+                // 1. Check if the set is already solved in our state (by key)
+                const isSolved = gameState.solvedStatus[key] === 1;
+
+                if (!isSolved) {
+                    // 2. Check if the set is solvable (synchronous, on-demand check)
+                    const isSolvable = findSolvableExpression(nextSet);
+                    
+                    if (isSolvable) {
+                        // Found the next unsolved, solvable set
+                        loadCurrentSet(nextSet);
+                        nextBtn.disabled = false;
+                        return;
+                    }
+                    // If unsolvable, we skip it (i.e., we don't save its status, just move to the next set)
+                }
+
+                // Move to the next combination in the canonical sequence
+                nextSet = getNextCanonicalSet(canonicalIndices);
+            }
+
+            // If the loop finishes without finding a set
+            nextBtn.disabled = false;
+            showMessage("Challenge Complete!", "All solvable combinations are solved or checked!", 'bg-purple-600 text-white');
+        }
+
+
+        // --- UI Rendering Functions (Same as previous version) ---
+
+        function renderCards() {
+            cardContainer.innerHTML = '';
+            gameState.currentCards.forEach((value, index) => {
+                const face = getCardFace(value);
+                const id = `card-src-${index}`;
+                
+                const cardElement = document.createElement('div');
+                cardElement.className = `card text-gray-800 ${gameState.cardUsage[id] ? 'used-card' : ''}`;
+                cardElement.id = id;
+                cardElement.textContent = face;
+                
+                cardElement.dataset.id = id;
+                cardElement.dataset.value = String(value);
+                cardElement.dataset.type = 'card';
+                cardElement.dataset.face = face;
+                
+                cardElement.addEventListener('click', handleSourceClick); 
+                if (!gameState.cardUsage[id]) {
+                    cardElement.draggable = true;
+                    cardElement.addEventListener('dragstart', handleDragStart);
+                }
+
+                cardContainer.appendChild(cardElement);
+            });
+        }
+        
+        function renderEquation() {
+            expressionArea.innerHTML = '';
+            gameState.equation.forEach((token, index) => {
+                const tokenEl = createTokenElement(token);
+                tokenEl.dataset.index = index; 
+                expressionArea.appendChild(tokenEl);
+            });
+            expressionArea.querySelectorAll('.token').forEach(tokenEl => {
+                tokenEl.draggable = true;
+                tokenEl.addEventListener('dragstart', handleDragStart);
+            });
+        }
+        
+        function createTokenElement(token) {
+            const el = document.createElement('div');
+            el.textContent = token.face;
+            
+            let typeClass;
+            if (token.type === 'card') {
+                typeClass = 'placed-card-token';
+            } else if (token.type === 'operator') {
+                typeClass = 'op-token';
+            } else if (token.type === 'paren') {
+                typeClass = 'paren-token';
+            }
+
+            el.className = `token ${typeClass}`;
+            
+            el.dataset.type = token.type;
+            el.dataset.value = token.value;
+            el.dataset.id = token.id; 
+            el.dataset.face = token.face;
+
+            el.addEventListener('click', handleTokenClick);
+            return el;
+        }
+
+        // --- Interaction Handlers (Click and Drag) ---
+
+        function handleSourceClick(event) {
+            const target = event.currentTarget;
+            const type = target.dataset.type;
+            const id = target.dataset.id;
+            
+            if (type === 'card' && gameState.cardUsage[id]) {
+                showMessage("Card Used", "That number card is already in the equation.", 'bg-red-100 text-red-800');
+                return;
+            }
+            
+            const token = {
+                type: type,
+                value: target.dataset.value,
+                face: target.dataset.face || target.textContent.trim(),
+                id: type === 'card' ? id : undefined
+            };
+
+            if (type === 'card') {
+                gameState.cardUsage[id] = true;
+            }
+            gameState.equation.push(token);
+            
+            renderCards(); 
+            renderEquation();
+        }
+
+        function handleTokenClick(event) {
+            const target = event.currentTarget;
+            const index = parseInt(target.dataset.index);
+            const id = target.dataset.id;
+
+            const removedToken = gameState.equation.splice(index, 1)[0];
+            
+            if (removedToken.type === 'card' && id) {
+                gameState.cardUsage[id] = false;
+            }
+
+            renderCards();
+            renderEquation();
+        }
+
+        let draggedTokenData = null; 
+
+        window.handleDragStart = function(event) {
+            const target = event.currentTarget;
+            target.classList.add('dragging');
+
+            draggedTokenData = {
+                type: target.dataset.type,
+                value: target.dataset.value,
+                face: target.dataset.face || target.textContent.trim(),
+                id: target.dataset.id,
+                sourceIndex: target.dataset.index !== undefined ? parseInt(target.dataset.index) : null 
+            };
+
+            event.dataTransfer.setData('text/plain', JSON.stringify(draggedTokenData));
+            event.dataTransfer.effectAllowed = 'move';
+        }
+
+        window.handleDragOver = function(event) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+        }
+
+        window.handleDragEnter = function(event) {
+            expressionArea.classList.add('drag-over');
+        }
+
+        window.handleDragLeave = function(event) {
+            if (event.target === expressionArea) {
+                expressionArea.classList.remove('drag-over');
+            }
+        }
+
+        window.handleDrop = function(event) {
+            event.preventDefault();
+            expressionArea.classList.remove('drag-over');
+            
+            let data = draggedTokenData; 
+            if (!data) {
+                 try {
+                     data = JSON.parse(event.dataTransfer.getData('text/plain'));
+                 } catch {
+                     document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+                     draggedTokenData = null;
+                     return;
+                 }
+            }
+
+            if (data.sourceIndex === null || data.sourceIndex === undefined) {
+                // New token insertion
+                const type = data.type;
+                const id = data.id;
+
+                if (type === 'card' && gameState.cardUsage[id]) {
+                    showMessage("Card Used", "That number card is already in the equation.", 'bg-red-100 text-red-800');
+                    return;
+                }
+                
+                const newToken = { type, value: data.value, face: data.face, id: id };
+                if (type === 'card') {
+                    gameState.cardUsage[id] = true;
+                }
+                
+                const dropTarget = event.target.closest('.token');
+                let insertionIndex = gameState.equation.length;
+
+                if (dropTarget) {
+                    const dropIndex = parseInt(dropTarget.dataset.index);
+                    const rect = dropTarget.getBoundingClientRect();
+                    const x = event.clientX;
+                    insertionIndex = x < rect.left + rect.width / 2 ? dropIndex : dropIndex + 1;
+                }
+                
+                gameState.equation.splice(insertionIndex, 0, newToken);
+                
+            } else {
+                // Reordering existing token
+                const sourceIndex = data.sourceIndex;
+                const dropTarget = event.target.closest('.token');
+                
+                if (!dropTarget) {
+                    if (sourceIndex !== gameState.equation.length - 1) {
+                         gameState.equation.push(gameState.equation.splice(sourceIndex, 1)[0]);
+                    }
+                } else {
+                    const dropIndex = parseInt(dropTarget.dataset.index);
+                    const tokenToMove = gameState.equation.splice(sourceIndex, 1)[0];
+
+                    let insertionIndex = dropIndex;
+                    const rect = dropTarget.getBoundingClientRect();
+                    const x = event.clientX;
+                    
+                    if (dropIndex > sourceIndex) {
+                        insertionIndex = x < rect.left + rect.width / 2 ? dropIndex - 1 : dropIndex;
+                    } else {
+                        insertionIndex = x < rect.left + rect.width / 2 ? dropIndex : dropIndex + 1;
+                    }
+
+                    gameState.equation.splice(insertionIndex, 0, tokenToMove);
+                }
+            }
+
+            // Cleanup
+            document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+            draggedTokenData = null;
+            
+            renderCards();
+            renderEquation();
+        }
+
+        /**
+         * Handles keyboard presses for fast input.
+         */
+        function handleKeyPress(event) {
+            // Ignore key presses if the user is typing in the text areas
+            if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
+                return;
+            }
+            
+            const key = event.key;
+            let targetElement = null;
+
+            if (key >= '1' && key <= '4') {
+                // Keys '1' through '4' map to cards 0 through 3
+                const cardIndex = parseInt(key) - 1;
+                targetElement = document.getElementById(`card-src-${cardIndex}`);
+            } else {
+                const operatorTokens = document.querySelectorAll('#operatorContainer .token');
+                
+                // Keys '5', '6', '7', '8', '9', '0' map to operators/parentheses
+                switch (key) {
+                    case '5': targetElement = operatorTokens[0]; break; // +
+                    case '6': targetElement = operatorTokens[1]; break; // -
+                    case '7': targetElement = operatorTokens[2]; break; // x
+                    case '8': targetElement = operatorTokens[3]; break; // ÷
+                    case '9': targetElement = operatorTokens[4]; break; // (
+                    case '0': targetElement = operatorTokens[5]; break; // )
+                    case 'Enter':
+                        if (!checkBtn.disabled) {
+                            checkBtn.click();
+                            event.preventDefault(); // Prevent default browser action (e.g., form submission)
+                        }
+                        return;
+                    case 'Backspace':
+                        // Custom action: remove the last token added to the expression
+                        if (gameState.equation.length > 0) {
+                            const lastTokenEl = expressionArea.lastElementChild;
+                            if (lastTokenEl) {
+                                lastTokenEl.click(); // This calls handleTokenClick to remove the token and update card usage
+                                event.preventDefault(); 
+                            }
+                        } else if (!clearBtn.disabled) {
+                            clearBtn.click();
+                            event.preventDefault();
+                        }
+                        return;
+                    default:
+                        return; // Ignore other keys
+                }
+            }
+
+            if (targetElement) {
+                targetElement.click();
+                event.preventDefault();
+            }
+        }
+
+        // --- Button Actions ---
+
+        checkBtn.addEventListener('click', () => {
+            let expression = '';
+            let cardCount = 0;
+            
+            if (gameState.equation.length === 0) {
+                 showMessage("Error", "The equation is empty.", 'bg-red-100 text-red-800');
+                 return;
+            }
+
+            gameState.equation.forEach(token => {
+                expression += token.type === 'card' ? token.value : token.face; // Use face for symbols (+, x, ÷)
+                if (token.type === 'card') {
+                    cardCount++;
+                }
+            });
+
+            if (cardCount !== 4) {
+                showMessage(`Error`, `You must use exactly 4 number cards. You used ${cardCount}.`, 'bg-red-100 text-red-800');
+                return;
+            }
+            
+            const { result, error } = safeEvaluateExpression(expression);
+
+            if (error) {
+                showMessage(`Calculation Error`, `${error}`, 'bg-red-100 text-red-800');
+                return;
+            }
+
+            if (Math.abs(result - 24) < 0.0001) {
+                // SUCCESS
+                if (gameState.solvedStatus[gameState.currentCardKey] === 0) {
+                    gameState.solvedStatus[gameState.currentCardKey] = 1;
+                    showMessage("CORRECT!", "Combination solved and marked as complete! Moving to the next unsolved set...", 'bg-green-600 text-white');
+                } else {
+                    showMessage("Correct!", "This combination was already solved, but nice job!", 'bg-green-100 text-green-800');
+                }
+                updateProgressDisplay();
+                
+                // Immediately search for the next unsolved set
+                setTimeout(findNextUnsolvedSet, 500); 
+                
+            } else {
+                // INCORRECT
+                const displayExpression = expression.replace(/\*\s*/g, ' x ').replace(/\/\s*/g, ' ÷ ');
+                showMessage(`INCORRECT.`, `(${displayExpression}) equals ${Math.round(result * 100) / 100}. Keep trying!`, 'bg-red-100 text-red-800');
+            }
+        });
+
+        clearBtn.addEventListener('click', () => {
+            gameState.equation = [];
+            gameState.cardUsage = {};
+            renderCards();
+            renderEquation();
+            showMessage("Cleared", "The equation area has been cleared.", 'bg-yellow-100 text-yellow-800');
+        });
+
+        nextBtn.addEventListener('click', findNextUnsolvedSet);
+
+        saveBtn.addEventListener('click', () => {
+            const saveString = serializeGameState();
+            saveStringTextarea.value = saveString;
+            
+            try {
+                // Use execCommand for broader compatibility in sandboxed environments
+                const tempTextarea = document.createElement('textarea');
+                tempTextarea.value = saveString;
+                document.body.appendChild(tempTextarea);
+                tempTextarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextarea);
+
+                showMessage("Game Saved!", "Your progress string has been saved and copied to your clipboard!", 'bg-green-500 text-white');
+            } catch (err) {
+                showMessage("Game Saved!", "Progress string generated. Copy it manually from the text box.", 'bg-yellow-600 text-white');
+            }
+        });
+
+        loadBtn.addEventListener('click', () => {
+            const saveString = loadStringInput.value.trim();
+            if (!saveString) {
+                showMessage("Load Error", "Please paste a save string into the field.", 'bg-red-100 text-red-800');
+                return;
+            }
+            
+            const loadedState = deserializeGameState(saveString);
+            
+            if (loadedState) {
+                gameState.solvedStatus = loadedState.solvedStatus;
+                
+                // The loaded state includes the canonical indices and the current cards.
+                loadCurrentSet(loadedState.currentCards);
+                showMessage("Game Loaded!", `Progress restored. Currently on combination ${loadedState.currentCards.map(getCardFace).join(', ')}.`, 'bg-indigo-600 text-white');
+            }
+        });
+
+        newGameBtn.addEventListener('click', () => {
+            // Using a simple message box instead of confirm()
+            // We use window.confirm() here as a last resort method when a custom modal is too much overhead
+            if (window.confirm("Are you sure you want to start a new game? All current progress will be lost.")) {
+                initializeGame();
+                showMessage("New Game Started!", "The challenge is reset to A, A, A, 8.", 'bg-red-100 text-red-800');
+            }
+        });
+        
+        // --- Setup for Static Elements ---
+
+        /**
+         * Attaches click and drag listeners to static operator and parenthesis tokens.
+         */
+        function setupStaticOperators() {
+            const operatorContainer = document.getElementById('operatorContainer');
+            const operatorTokens = operatorContainer.querySelectorAll('.token');
+            
+            operatorTokens.forEach(token => {
+                // Add click-to-add functionality
+                token.addEventListener('click', handleSourceClick);
+                
+                // Ensure drag functionality works for source operators
+                token.draggable = true; 
+                token.addEventListener('dragstart', handleDragStart);
+            });
+        }
+
+        // --- Initialization ---
+
+        function initializeGame() {
+            // Start at the requested set: [1, 1, 1, 8] (A, A, A, 8)
+            canonicalIndices = { a: 0, b: 0, c: 0, d: 7 }; // Indices: 1=0, 8=7
+            gameState.solvedStatus = {};
+            
+            // Load the initial set [1, 1, 1, 8]
+            const initialCards = [RANK_VALUES[0], RANK_VALUES[0], RANK_VALUES[0], RANK_VALUES[7]];
+            loadCurrentSet(initialCards);
+            
+            // Set up click and drag listeners for static operator tokens
+            setupStaticOperators(); 
+
+            // Add global keyboard listener for shortcuts
+            document.addEventListener('keydown', handleKeyPress);
+        }
+
+        window.onload = initializeGame;
+
+    </script>
+</body>
+</html>
